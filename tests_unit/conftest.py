@@ -52,7 +52,7 @@ class _StubFastAPI:
         pass
 
     # @app.get/post/put/delete/patch/websocket(...) -> devolve o func inalterado
-    get = post = put = delete = patch = websocket = _identity_decorator
+    get = post = put = delete = patch = websocket = middleware = _identity_decorator
 
     def mount(self, *a, **k):
         return None

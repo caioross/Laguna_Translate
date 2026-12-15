@@ -31,6 +31,18 @@ HOST = "127.0.0.1"
 PORT = 7531
 URL = f"http://{HOST}:{PORT}"
 
+# #61: so a propria UI (navegador em 127.0.0.1/localhost ou a janela nativa, que abre URL) fala com o servidor.
+# Sem isso, qualquer pagina aberta no navegador abre ws://127.0.0.1:7531/ws e le a fala transcrita em tempo real.
+ORIGENS_PERMITIDAS = frozenset({f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"})
+
+
+def origem_permitida(origin: Optional[str]) -> bool:
+    """True se o pedido pode seguir. Sem cabecalho Origin = cliente que nao e navegador (script local): segue.
+    Navegador sempre manda Origin no WebSocket e no POST entre sites; "null" (arquivo, sandbox) e recusado."""
+    if origin is None:
+        return True
+    return origin.strip().rstrip("/").lower() in ORIGENS_PERMITIDAS
+
 # Diagnostico de startup (o atalho do Desktop roda sob pythonw, sem console:
 # sem isto, qualquer falha de start some sem deixar rastro). `*.log` e ignorado
 # pelo .gitignore — o arquivo nunca entra no repo.
@@ -180,6 +192,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Laguna Translator", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _so_a_propria_ui(request, call_next):
+    """#61: recusa chamada REST vinda de pagina de outra origem (ex.: POST /api/start de um site qualquer)."""
+    if not origem_permitida(request.headers.get("origin")):
+        return JSONResponse({"error_key": "error.origin_forbidden", "error": "origem nao permitida"}, status_code=403)
+    return await call_next(request)
 
 
 def _broadcast(msg: dict) -> None:
@@ -433,6 +453,9 @@ async def api_gain(direction: str, body: dict) -> JSONResponse:
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
+    if not origem_permitida(ws.headers.get("origin")):
+        await ws.close(code=1008)  # policy violation: so a propria UI recebe a fala transcrita (#61)
+        return
     await ws.accept()
     _clients.add(ws)
     try:
