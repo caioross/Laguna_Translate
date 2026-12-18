@@ -126,17 +126,27 @@ class VADSegmenter:
         return None
 
 
+def _carrega_whisper(WhisperModel, model_size: str, device: str, compute_type: str):
+    """Carrega o Whisper SEM rede quando o modelo ja esta no disco.
+
+    Sem `local_files_only`, o faster-whisper consulta o Hugging Face a cada carga (mesmo com o modelo baixado) e
+    deixa uma conexao HTTPS aberta enquanto o app roda: fere a promessa "100% local". So vai a rede no primeiro
+    uso, quando o modelo ainda nao existe em models_cache/whisper.
+    """
+    kw = dict(device=device, compute_type=compute_type, download_root=str(MODELS_DIR / "whisper"))
+    try:
+        return WhisperModel(model_size, local_files_only=True, **kw)
+    except Exception as e:  # modelo ainda nao baixado (primeiro uso): baixa uma vez
+        log(f"Whisper {model_size} nao esta no disco ({type(e).__name__}); baixando uma vez...")
+        return WhisperModel(model_size, **kw)
+
+
 class STT:
     def __init__(self, language: str, model_size: str, device: str, compute_type: str) -> None:
         log(f"Carregando faster-whisper {model_size} ({device}/{compute_type})...")
         from faster_whisper import WhisperModel
 
-        self.model = WhisperModel(
-            model_size,
-            device=device,
-            compute_type=compute_type,
-            download_root=str(MODELS_DIR / "whisper"),
-        )
+        self.model = _carrega_whisper(WhisperModel, model_size, device, compute_type)
         self.language = language
 
     def transcribe(self, pcm: np.ndarray) -> str:
